@@ -4,6 +4,7 @@ use lang\ClassLoader;
 use peer\{ServerSocket, Socket};
 use util\cmd\Console;
 use websocket\{Dispatch, Environment, Listeners};
+use websocket\protocol\OriginPolicy;
 use xp\runtime\Help;
 
 /**
@@ -24,6 +25,11 @@ use xp\runtime\Help;
  *
  * The server log is sent to standard output by default. It can be redirected
  * to a file via *-l /path/to/logfile.log*.
+ *
+ * The origin verification policy defaults to *same-domain*, which allows only
+ * origins whose domain matches the host from the request's Host header. It
+ * can be changed via *-o {policy}*: Use *any* to allow all origins, or pass
+ * a comma-separated list of domains, e.g. *-o example.com,app.example.org*.
  */
 class WsRunner {
 
@@ -65,6 +71,7 @@ class WsRunner {
     $address= '0.0.0.0';
     $profile= 'dev';
     $logging= [];
+    $origins= null;
     while ($arg= array_shift($args)) {
       if ('-c' === $arg) {
         $config[]= array_shift($args);
@@ -74,6 +81,8 @@ class WsRunner {
         $profile= array_shift($args);
       } else if ('-l' === $arg) {
         $logging[]= array_shift($args);
+      } else if ('-o' === $arg) {
+        $origins= OriginPolicy::parse((string)array_shift($args));
       } else if (is_file($arg)) {
         $class= ClassLoader::getDefault()->loadUri($arg);
         break;
@@ -93,8 +102,8 @@ class WsRunner {
     $listener= $class->newInstance($environment, $events);
 
     $server= self::server($address);
-    $events->add($server, function($events, $socket, $i) use($listener, $logging) {
-      $events->add($socket->accept(), new Protocol($listener, $logging));
+    $events->add($server, function($events, $socket, $i) use($listener, $logging, $origins) {
+      $events->add($socket->accept(), new Protocol($listener, $logging, $origins));
     });
 
     Console::writeLine("\e[33m@", $server->toString(), ")\e[0m");

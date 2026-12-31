@@ -3,6 +3,10 @@ WebSockets change log
 
 ## ?.?.? / ????-??-??
 
+* Verify `Origin` header during WebSocket handshake. By default, only
+  same-domain origins are allowed; use `-o` to change the policy to `any`
+  or a list of domains
+
 ## 4.3.0 / 2026-04-25
 
 * Made compatible with `xp-framework/networking` version 11.0 - @thekid
