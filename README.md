@@ -57,6 +57,21 @@ ws.onmessage = (event) => console.log(event.data);
 ws.send('Hello');  // Will log "You said: Hello" to the console
 ```
 
+Origin verification
+-------------------
+
+Browsers send an `Origin` header with every WebSocket handshake. During the
+handshake, this header is verified: By default, only origins from the same
+domain as the host of the request are allowed, all others are rejected with
+`403 Forbidden`. Requests without an `Origin` header, as sent by non-browser
+clients, are allowed.
+
+The policy can be changed via `-o`:
+
+* `-o same-domain` — only allow origins from the same domain (default)
+* `-o any` — allow any origin
+* `-o example.com,app.example.org` — only allow the given domains
+
 See also
 --------
 

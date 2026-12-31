@@ -9,11 +9,19 @@
 class Handshake {
   const GUID= '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
-  private $listeners, $logging;
+  private $listeners, $logging, $origins;
 
-  public function __construct($listeners, $logging) {
+  /**
+   * Creates a new handshake
+   *
+   * @param  websocket.Listeners $listeners
+   * @param  websocket.Logging $logging
+   * @param  ?websocket.protocol.OriginPolicy $origins Defaults to same-domain
+   */
+  public function __construct($listeners, $logging, $origins= null) {
     $this->listeners= $listeners;
     $this->logging= $logging;
+    $this->origins= $origins ?? OriginPolicy::sameDomain();
   }
 
   public function start($socket, $i) {
@@ -33,6 +41,27 @@ class Handshake {
     $version= $headers['sec-websocket-version'][0] ?? -1;
     switch ($version) {
       case 13:
+        // Verify origin header, unless the client did not send one
+        $origin= $headers['origin'][0] ?? null;
+        if (null !== $origin && !$this->origins->allows($origin, $host)) {
+          $message= 'This service does not allow origin '.$origin;
+          $error= sprintf(
+            "HTTP/1.1 403 Forbidden\r\n".
+            "Date: %s\r\n".
+            "Host: %s\r\n".
+            "Connection: close\r\n".
+            "Content-Type: text/plain\r\n".
+            "Content-Length: %d\r\n".
+            "\r\n".
+            "%s",
+            $date,
+            $host,
+            strlen($message),
+            $message
+          );
+          break;
+        }
+
         if (null === ($listener= $this->listeners->listener($path))) {
           $message= 'This service does not listen on '.$path;
           $error= sprintf(

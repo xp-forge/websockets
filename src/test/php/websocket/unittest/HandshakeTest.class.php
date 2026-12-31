@@ -1,7 +1,7 @@
 <?php namespace websocket\unittest;
 
 use test\{Assert, Before, Test};
-use websocket\protocol\Handshake;
+use websocket\protocol\{Handshake, OriginPolicy};
 use websocket\{Dispatch, Environment, Listeners, Logging};
 
 class HandshakeTest {
@@ -16,16 +16,17 @@ class HandshakeTest {
    * Creates a fixture
    *
    * @param  function(web.protocol.Connection, string): var $listener
+   * @param  ?websocket.protocol.OriginPolicy $origins
    * @return websocket.protocol.Handshake
    */
-  private function fixture($listener= null) {
+  private function fixture($listener= null, $origins= null) {
     $listeners= newinstance(Listeners::class, [new Environment('test'), null], [
       'serve' => function($events) use($listener) {
         return ['/ws' => $listener ?: function($conn, $message) { }];
       }
     ]);
 
-    return new Handshake($listeners, $this->log);
+    return new Handshake($listeners, $this->log, $origins);
   }
 
   /**
@@ -66,6 +67,107 @@ class HandshakeTest {
       $c->out
     );
     Assert::equals(600.0, $c->getTimeout());
+    Assert::true($c->isConnected());
+  }
+
+  #[Test]
+  public function same_domain_origin() {
+    $c= new Channel(
+      "GET /ws HTTP/1.1\r\n".
+      "Host: localhost\r\n".
+      "Origin: http://localhost\r\n".
+      "Sec-WebSocket-Version: 13\r\n".
+      "Sec-WebSocket-Key: VW5pdHRlc\r\n".
+      "\r\n"
+    );
+    $this->fixture()->next($c->connect(), 0);
+
+    $this->assertHttp(
+      "HTTP/1.1 101 Switching Protocols\r\n".
+      "Date: [A-Za-z]+, [0-9]+ [A-Za-z]+ [0-9]+ [0-9]+:[0-9]+:[0-9]+ GMT\r\n".
+      "Host: localhost\r\n".
+      "Connection: Upgrade\r\n".
+      "Upgrade: websocket\r\n".
+      "Sec-WebSocket-Accept: burhE5E1BXOFMByjTtUeclRFR9w=\r\n".
+      "\r\n",
+      $c->out
+    );
+    Assert::true($c->isConnected());
+  }
+
+  #[Test]
+  public function other_domain_origin() {
+    $c= new Channel(
+      "GET /ws HTTP/1.1\r\n".
+      "Host: localhost\r\n".
+      "Origin: http://evil.example\r\n".
+      "Sec-WebSocket-Version: 13\r\n".
+      "Sec-WebSocket-Key: VW5pdHRlc\r\n".
+      "\r\n"
+    );
+    $this->fixture()->next($c->connect(), 0);
+
+    $this->assertHttp(
+      "HTTP/1.1 403 Forbidden\r\n".
+      "Date: [A-Za-z]+, [0-9]+ [A-Za-z]+ [0-9]+ [0-9]+:[0-9]+:[0-9]+ GMT\r\n".
+      "Host: localhost\r\n".
+      "Connection: close\r\n".
+      "Content-Type: text/plain\r\n".
+      "Content-Length: 54\r\n".
+      "\r\n".
+      "This service does not allow origin http://evil.example",
+      $c->out
+    );
+    Assert::false($c->isConnected());
+  }
+
+  #[Test]
+  public function other_domain_origin_with_any_policy() {
+    $c= new Channel(
+      "GET /ws HTTP/1.1\r\n".
+      "Host: localhost\r\n".
+      "Origin: http://evil.example\r\n".
+      "Sec-WebSocket-Version: 13\r\n".
+      "Sec-WebSocket-Key: VW5pdHRlc\r\n".
+      "\r\n"
+    );
+    $this->fixture(null, OriginPolicy::any())->next($c->connect(), 0);
+
+    $this->assertHttp(
+      "HTTP/1.1 101 Switching Protocols\r\n".
+      "Date: [A-Za-z]+, [0-9]+ [A-Za-z]+ [0-9]+ [0-9]+:[0-9]+:[0-9]+ GMT\r\n".
+      "Host: localhost\r\n".
+      "Connection: Upgrade\r\n".
+      "Upgrade: websocket\r\n".
+      "Sec-WebSocket-Accept: burhE5E1BXOFMByjTtUeclRFR9w=\r\n".
+      "\r\n",
+      $c->out
+    );
+    Assert::true($c->isConnected());
+  }
+
+  #[Test]
+  public function other_domain_origin_with_configured_policy() {
+    $c= new Channel(
+      "GET /ws HTTP/1.1\r\n".
+      "Host: localhost\r\n".
+      "Origin: http://app.example.com\r\n".
+      "Sec-WebSocket-Version: 13\r\n".
+      "Sec-WebSocket-Key: VW5pdHRlc\r\n".
+      "\r\n"
+    );
+    $this->fixture(null, OriginPolicy::allowing(['app.example.com']))->next($c->connect(), 0);
+
+    $this->assertHttp(
+      "HTTP/1.1 101 Switching Protocols\r\n".
+      "Date: [A-Za-z]+, [0-9]+ [A-Za-z]+ [0-9]+ [0-9]+:[0-9]+:[0-9]+ GMT\r\n".
+      "Host: localhost\r\n".
+      "Connection: Upgrade\r\n".
+      "Upgrade: websocket\r\n".
+      "Sec-WebSocket-Accept: burhE5E1BXOFMByjTtUeclRFR9w=\r\n".
+      "\r\n",
+      $c->out
+    );
     Assert::true($c->isConnected());
   }
 
